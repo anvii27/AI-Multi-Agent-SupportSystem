@@ -1,27 +1,37 @@
 import { Hono } from "hono";
-import { errorMiddleware } from "./middleware/error.middleware";
 import { ChatService } from "./services/chat.service";
+import { errorMiddleware } from "./middleware/error.middleware";
+import { rateLimitMiddleware } from "./middleware/rateLimit.middleware";
 import {
   getConversationHistory,
   listConversations,
   deleteConversation,
 } from "./data/conversation.store";
-import { rateLimitMiddleware } from "./middleware/rateLimit.middleware";
 import { agents } from "./config/agents.config";
 
 const app = new Hono();
 
+app.use("*", async (c, next) => {
+  c.header("Access-Control-Allow-Origin", "*");
+  c.header("Access-Control-Allow-Methods", "GET,POST,DELETE,OPTIONS");
+  c.header("Access-Control-Allow-Headers", "Content-Type");
+
+  if (c.req.method === "OPTIONS") {
+    c.status(204);
+    return c.body(null);
+  }
+
+  await next();
+});
+
 app.use("/api/chat/*", rateLimitMiddleware);
 
-// Global Error Handling Middleware
 app.use("*", errorMiddleware);
 
-// Health Check
 app.get("/health", (c) => {
   return c.json({ status: "ok" });
 });
 
-// Chat Endpoint (single source of truth)
 app.post("/api/chat/message", async (c) => {
   const body = await c.req.json();
 
@@ -30,7 +40,6 @@ app.post("/api/chat/message", async (c) => {
   }
 
   const response = await ChatService.handleMessage(body);
-
   return c.json(response);
 });
 
@@ -60,7 +69,6 @@ app.post("/api/chat/messages/stream", async (c) => {
 
   const stream = new ReadableStream({
     async start(controller) {
-      // typing indicator
       controller.enqueue(
         encoder.encode(
           JSON.stringify({ type: "status", value: "typing" }) + "\n",
@@ -70,7 +78,6 @@ app.post("/api/chat/messages/stream", async (c) => {
       await new Promise((r) => setTimeout(r, 700));
 
       const result = await ChatService.handleMessage(body);
-
       const words = result.reply.split(" ");
 
       for (const word of words) {
@@ -82,17 +89,11 @@ app.post("/api/chat/messages/stream", async (c) => {
         await new Promise((r) => setTimeout(r, 50));
       }
 
-      controller.enqueue(
-        encoder.encode(
-          JSON.stringify({ type: "done", agent: result.agent }) + "\n",
-        ),
-      );
-
       controller.close();
     },
   });
 
-  return new Response(stream, {
+  return c.body(stream, {
     headers: {
       "Content-Type": "text/event-stream",
       "Cache-Control": "no-cache",
@@ -101,15 +102,12 @@ app.post("/api/chat/messages/stream", async (c) => {
   });
 });
 
-app.get("/api/agents", () => {
-  return new Response(JSON.stringify(agents), {
-    headers: { "Content-Type": "application/json" },
-  });
+app.get("/api/agents", (c) => {
+  return c.json(agents);
 });
 
 app.get("/api/agents/:type/capabilities", (c) => {
   const type = c.req.param("type");
-
   const agent = agents.find((a) => a.type === type);
 
   if (!agent) {

@@ -1,0 +1,14 @@
+:root {
+  --bg: #f8fafc;
+  --panel: #ffffff;
+  --border: #e5e7eb;
+  --text: #111827;
+  --muted: #6b7280;
+  --accent: #6366f1;
+  --user: #eef2ff;
+  --agent: #f1f5f9;
+}
+
+* {
+  box-sizing: border-box;
+}
